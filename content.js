@@ -1,139 +1,153 @@
 (() => {
-    // ── Config ─────────────────────────────────────────────────────────────
-    const URL_PREFIX = "https://eqn.hsc.gov.ua/cabinet/queue";
-    const AUTO_STOP_MS = 30 * 60 * 1000; // whole watcher timeout (0 = disabled)
-    const INITIAL_HEX = "#D5D5D5";
-    const TARGET_HEX  = "#37AE6C";
-    const HCLASS = "__ext-circle-selected";
-
-    // ── State ──────────────────────────────────────────────────────────────
     let stopped = false;
     let urlTimer = null;
-    let circleObserver = null;
-    let selectedCircle = null;
-    let alarmTimer = null;
+    const URL_PREFIX = "https://eqn.hsc.gov.ua/cabinet/queue";
+    const MARKER_CLASS = "__tickets-watcher-marker"
 
-    // ── Helpers ────────────────────────────────────────────────────────────
+    const isButton = (element) => element.tagName.toLowerCase() === "button";
+    const showError = () => alert("Вказано невірний сервісний центр");
     const log = (...a) => console.log("[Tickets Watcher]", ...a);
-    const up = (v) => (v || "").toUpperCase();
-    const isCircle = (el) => el?.tagName?.toLowerCase() === "circle";
-    const getFill = (circle) => circle?.getAttribute("fill") || null;
+
+    function getElementByText(text) {
+        const xpath = `//*[text()[normalize-space()='${text}']]`;
+        const result = document.evaluate(
+            xpath,
+            document,
+            null,
+            XPathResult.FIRST_ORDERED_NODE_TYPE,
+            null
+        );
+        return result.singleNodeValue;
+    }
+
+    function isButtonDisabled(el) {
+        if (!el) return true;
+        const tag = el.tagName?.toLowerCase();
+        if ((tag === "button" || tag === "input") && "disabled" in el) {
+            if (el.disabled) return true;
+        }
+        if (el.getAttribute("aria-disabled") === "true") return true;
+        if (el.classList.contains("Mui-disabled")) return true;
+        return false;
+    }
+
+    function createMarker(x, y) {
+        const marker = document.createElement("span");
+        marker.className = MARKER_CLASS;
+        Object.assign(marker.style, {
+            display: "inline-block",
+            width: "60px",
+            height: "60px",
+            borderRadius: "50%",
+            background: "red",
+            marginLeft: "4px",
+            verticalAlign: "middle",
+        });
+        return marker;
+    }
+
+
+    function observeButtonEnabled(el, onEnabled) {
+        if (!(el instanceof Element)) throw new Error("Invalid element");
+
+        if (!isButtonDisabled(el)) {
+            onEnabled(el);
+            return { disconnect: () => {} };
+        }
+
+        const target = el;
+        const existing = target.querySelector(`.${MARKER_CLASS}`);
+
+        if (existing) {
+            existing.remove();
+        } else {
+            target.appendChild(createMarker());
+        }
+
+
+        const attrObserver = new MutationObserver(() => {
+            if (!isButtonDisabled(el)) {
+                try { onEnabled(el); } finally { attrObserver.disconnect(); remObserver.disconnect(); }
+            }
+        });
+        attrObserver.observe(el, {
+            attributes: true,
+            attributeFilter: ["disabled", "aria-disabled", "class"],
+            attributeOldValue: true,
+        });
+
+        const remObserver = new MutationObserver((list) => {
+            for (const m of list) {
+                if ([...m.removedNodes].includes(el)) {
+                    attrObserver.disconnect();
+                    remObserver.disconnect();
+                    break;
+                }
+            }
+        });
+        if (el.parentNode) {
+            remObserver.observe(el.parentNode, { childList: true });
+        }
+
+        return {
+            disconnect() {
+                attrObserver.disconnect();
+                remObserver.disconnect();
+            },
+        };
+    }
 
     const playAlarm = (opts = {}) =>
         chrome.runtime?.sendMessage?.({ type: "PLAY_ALARM", volume: 0.9, loop: true, ...opts });
     const stopAlarm = () => chrome.runtime?.sendMessage?.({ type: "STOP_ALARM" });
 
-    const ensureHighlightStyle = () => {
-        if (document.getElementById("__ext-style-circle")) return;
-        const st = document.createElement("style");
-        st.id = "__ext-style-circle";
-        st.textContent = `circle.${HCLASS}{filter:drop-shadow(0 0 7px #000000) drop-shadow(0 0 10px #000000);}`;
-        document.documentElement.appendChild(st);
-    };
-
-    const detachSelection = (reason) => {
-        if (circleObserver) { circleObserver.disconnect(); circleObserver = null; }
-        if (selectedCircle) {
-            selectedCircle.classList.remove(HCLASS);
-            selectedCircle = null;
-        }
-        log(reason || "Selection cleared.");
-    };
-
-    const stopAll = (reason) => {
+    const stopAll = (reason, el) => {
         if (stopped) return;
         stopped = true;
-        clearInterval(urlTimer);
-        clearTimeout(alarmTimer);
-        circleObserver?.disconnect();
         stopAlarm();
-        detachSelection(reason)
+        const existing = el.querySelector(`.${MARKER_CLASS}`);
+        existing?.remove();
         log(reason || "Stopped.");
     };
 
-
-    function triggerReachedTarget(fill) {
+    function triggerReachedTarget(el) {
         if (stopped) return;
-        log(`Target reached: ${fill}. Playing alarm…`);
         playAlarm({ loop: true });
         const confirmedModal = confirm("Сервісний центр доступний для запису.")
         if (confirmedModal) {
-            stopAll("Watcher stopped after target reached.");
+            stopAll("Watcher stopped after target reached.", el);
             stopAlarm()
         } else {
             stopAlarm();
         }
-
     }
 
-    function getEventEl(e) {
-        const path = e.composedPath?.() || [];
-        for (const n of path) if (n && n.nodeType === Node.ELEMENT_NODE) return n;
-        return e.target instanceof Element ? e.target : null;
+// Usage:
+    const currentDepartmentTitle = prompt("Введіть назву сервісного центру") || "ТСЦ МВС № 0541";
+    if(!currentDepartmentTitle) {
+        showError();
+        return;
+    }
+    log(`Start to monitor ${currentDepartmentTitle}`);
+
+    const updatedTitle = currentDepartmentTitle.trim();
+    const element = getElementByText(updatedTitle);
+    const button = element.parentElement.parentElement.parentElement;
+
+    if (!isButton(button)) {
+        console.log('err')
+        showError();
+        return;
     }
 
-    function onClick(e) {
-        if (!e.altKey) return;
-        const el = getEventEl(e);
-        if (!isCircle(el)) return;
+    const sub = observeButtonEnabled(button, (el) => {
+        log("✅ Button enabled:", el);
+        triggerReachedTarget(button);
+    });
 
-        e.preventDefault();
-        e.stopPropagation();
-
-        if (selectedCircle === el) {
-            detachSelection("Toggled off by Alt+click on the same circle.");
-            return;
-        }
-
-        const currentFill = getFill(el);
-        if (up(currentFill) === up(INITIAL_HEX)) {
-            ensureHighlightStyle();
-            if (selectedCircle && selectedCircle !== el) {
-                selectedCircle.classList.remove(HCLASS);
-                circleObserver?.disconnect();
-            }
-            selectedCircle = el;
-            selectedCircle.classList.add(HCLASS);
-            log(`Selected circle with initial fill: ${currentFill}`);
-
-            circleObserver = new MutationObserver((list) => {
-                if (stopped || !selectedCircle) return;
-                for (const m of list) {
-                    if (m.type === "attributes" && m.attributeName === "fill") {
-                        const f = getFill(selectedCircle);
-                        if (up(f) === up(TARGET_HEX)) {
-                            triggerReachedTarget(f);
-                            break;
-                        }
-                    }
-                }
-            });
-
-            circleObserver.observe(selectedCircle, {
-                attributes: true,
-                attributeFilter: ["fill"],
-                attributeOldValue: true
-            });
-
-        } else if (up(currentFill) === up(TARGET_HEX)) {
-            triggerReachedTarget(currentFill);
-        } else {
-            el.classList.remove(HCLASS);
-            log(`Ignored circle (fill ${currentFill}); expected ${INITIAL_HEX} or ${TARGET_HEX}.`);
-        }
-    }
-
-    document.addEventListener("click", onClick, true);
-
-    // ── URL guard ──────────────────────────────────────────────────────────
     urlTimer = setInterval(() => {
         if (!location.href.startsWith(URL_PREFIX)) {
-            document.removeEventListener("click", onClick, true);
             stopAll("URL changed away from target page.");
         }
     }, 500);
-
-    if (AUTO_STOP_MS > 0) setTimeout(() => stopAll("Auto-stop reached."), AUTO_STOP_MS);
-
-    log(`Alt+Click an SVG <circle>: selects if initial, triggers when green. (No modal)`);
 })();
