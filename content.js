@@ -3,7 +3,6 @@
     let urlTimer = null;
     const URL_PREFIX = "https://eqn.hsc.gov.ua/cabinet/queue";
     const MARKER_CLASS = "__tickets-watcher-marker";
-    let isPlayingLogout = false
 
     const isButton = (element) => element.tagName.toLowerCase() === "button";
     const showError = () => alert("Вказано невірний сервісний центр");
@@ -21,17 +20,6 @@
         return result.singleNodeValue;
     }
 
-    function waitForChange(obj, key, checkFn = v => v !== undefined) {
-        return new Promise(resolve => {
-            const timer = setInterval(() => {
-                if (checkFn(obj[key])) {
-                    clearInterval(timer);
-                    resolve(obj[key]);
-                }
-            }, 100);
-        });
-    }
-
     function isButtonDisabled(el) {
         if (!el) return true;
         const tag = el.tagName?.toLowerCase();
@@ -46,6 +34,22 @@
     function createMarker(x, y) {
         const marker = document.createElement("span");
         marker.className = MARKER_CLASS;
+        if (!document.getElementById("__ext-marker-style")) {
+            const style = document.createElement("style");
+            style.id = "__ext-marker-style";
+            style.textContent = `
+                @keyframes extPulse {
+                  0%   { transform: scale(1);   opacity: 1; }
+                  50%  { transform: scale(1.3); opacity: 0.6; }
+                  100% { transform: scale(1);   opacity: 1; }
+                }
+                .__ext-pulse {
+                  animation: extPulse 1.5s infinite;
+                }
+              `;
+            document.head.appendChild(style);
+        }
+
         Object.assign(marker.style, {
             display: "inline-block",
             width: "60px",
@@ -55,6 +59,7 @@
             marginLeft: "4px",
             verticalAlign: "middle",
         });
+        marker.classList.add("__ext-pulse");
         return marker;
     }
 
