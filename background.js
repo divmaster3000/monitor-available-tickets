@@ -33,7 +33,7 @@ chrome.runtime.onMessage.addListener((msg, sender) => {
     if (msg?.type === "DOM_CHANGE") {
         console.log("DOM change from tab", sender.tab?.id, msg.payload);
     }
-    if (msg.type === "PLAY_ALARM" || msg.type === "STOP_ALARM") {
+    if (msg.type === "PLAY_ALARM" || msg.type === "STOP_ALARM" || msg.type === "STOP_LOGOUT" || msg.type === "PLAY_LOGOUT") {
         ensureOffscreen().then(() => chrome.runtime.sendMessage(msg));
     }
 });

@@ -2,7 +2,8 @@
     let stopped = false;
     let urlTimer = null;
     const URL_PREFIX = "https://eqn.hsc.gov.ua/cabinet/queue";
-    const MARKER_CLASS = "__tickets-watcher-marker"
+    const MARKER_CLASS = "__tickets-watcher-marker";
+    let isPlayingLogout = false
 
     const isButton = (element) => element.tagName.toLowerCase() === "button";
     const showError = () => alert("Вказано невірний сервісний центр");
@@ -18,6 +19,17 @@
             null
         );
         return result.singleNodeValue;
+    }
+
+    function waitForChange(obj, key, checkFn = v => v !== undefined) {
+        return new Promise(resolve => {
+            const timer = setInterval(() => {
+                if (checkFn(obj[key])) {
+                    clearInterval(timer);
+                    resolve(obj[key]);
+                }
+            }, 100);
+        });
     }
 
     function isButtonDisabled(el) {
@@ -100,12 +112,14 @@
     const playAlarm = (opts = {}) =>
         chrome.runtime?.sendMessage?.({ type: "PLAY_ALARM", volume: 0.9, loop: true, ...opts });
     const stopAlarm = () => chrome.runtime?.sendMessage?.({ type: "STOP_ALARM" });
+    const playLogout = (opts = {}) =>
+        chrome.runtime?.sendMessage?.({ type: "PLAY_LOGOUT", volume: 0.9, loop: true, ...opts });
 
     const stopAll = (reason, el) => {
         if (stopped) return;
         stopped = true;
         stopAlarm();
-        const existing = el.querySelector(`.${MARKER_CLASS}`);
+        const existing = el?.querySelector(`.${MARKER_CLASS}`);
         existing?.remove();
         log(reason || "Stopped.");
     };
@@ -148,6 +162,8 @@
     urlTimer = setInterval(() => {
         if (!location.href.startsWith(URL_PREFIX)) {
             stopAll("URL changed away from target page.");
+            playLogout({ loop: false});
         }
     }, 500);
+
 })();
